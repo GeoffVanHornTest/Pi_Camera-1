@@ -181,6 +181,61 @@ class LightingEnvironmentClassifier:
 
 # Initialize global environment classifier instance
 _env_classifier = LightingEnvironmentClassifier()
+_prev_luma: float = -1.0  # Previous frame luma for scene change calc
+
+
+# --- Step 3: Dynamic Threshold Integration ---
+
+def _get_adaptive_thresholds(env: str) -> dict:
+    """Get threshold profile for the detected environment.
+
+    Args:
+        env: Environment class (DAYTIME, TWILIGHT, NIGHT_NO_IR, NIGHT_WITH_IR, ANOMALY)
+
+    Returns:
+        dict: Threshold profile with motion_threshold, coherence, gates, etc.
+    """
+    return config.THRESHOLD_PROFILES.get(env, config.THRESHOLD_PROFILES["ANOMALY"])
+
+
+def _apply_luma_gate(luma: float, thresholds: dict) -> tuple:
+    """Check if frame should be rejected by luma gate.
+
+    Args:
+        luma: Current frame luminance (0-255)
+        thresholds: Threshold profile dict
+
+    Returns:
+        tuple: (gate_triggered, reason) where gate_triggered is bool
+    """
+    if not thresholds.get("apply_luma_gate", False):
+        return False, None
+
+    luma_max = thresholds.get("luma_max")
+    if luma_max is not None and luma > luma_max:
+        return True, f"luma_gate: {luma:.1f} > {luma_max}"
+
+    return False, None
+
+
+def _apply_blue_gate(blue: float, thresholds: dict) -> tuple:
+    """Check if frame should be rejected by blue channel gate.
+
+    Args:
+        blue: Current frame blue channel mean (0-255)
+        thresholds: Threshold profile dict
+
+    Returns:
+        tuple: (gate_triggered, reason) where gate_triggered is bool
+    """
+    if not thresholds.get("apply_blue_gate", False):
+        return False, None
+
+    blue_min = thresholds.get("blue_min")
+    if blue_min is not None and blue < blue_min:
+        return True, f"blue_gate: {blue:.1f} < {blue_min}"
+
+    return False, None
 
 
 def reset_motion_state() -> None:
@@ -242,15 +297,21 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
         tuple: (motion_detected, frame) where motion_detected is a bool
         and frame is the original frame unchanged.
     """
-    global _consecutive_motion_frames, _scene_suppress_until, _last_gate_brightness
+    global _consecutive_motion_frames, _scene_suppress_until, _last_gate_brightness, _prev_luma
 
     gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     brightness = cv2.mean(gray_frame)[0]
-    threshold = (
-        config.MOTION_THRESHOLD_DAY
-        if brightness > config.BRIGHTNESS_THRESHOLD
-        else config.MOTION_THRESHOLD_NIGHT
-    )
+
+    # --- Step 3: Calculate brightness metrics for environment detection ---
+    luma = calculate_luma(frame)
+    blue = calculate_blue_channel(frame)
+    scene_change = calculate_scene_change(luma, _prev_luma) if _prev_luma >= 0 else 0
+    _prev_luma = luma
+
+    # --- Step 3: Classify lighting environment ---
+    env, env_confidence = _env_classifier.update(luma, blue, scene_change)
+    adaptive_thresholds = _get_adaptive_thresholds(env)
+    threshold = adaptive_thresholds.get("motion_threshold", config.MOTION_THRESHOLD_NIGHT)
 
     # Always apply MOG2 so the model keeps adapting to the current scene,
     # even when the scene-change gate is suppressing motion detection below.
@@ -308,6 +369,21 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
         _centroid_history.clear()
         return False, frame
 
+    # --- Step 3: Apply environment-specific brightness gates ---
+    luma_triggered, luma_reason = _apply_luma_gate(luma, adaptive_thresholds)
+    if luma_triggered:
+        event_log.log("BRIGHTNESS_GATE", luma_reason)
+        _consecutive_motion_frames = 0
+        _centroid_history.clear()
+        return False, frame
+
+    blue_triggered, blue_reason = _apply_blue_gate(blue, adaptive_thresholds)
+    if blue_triggered:
+        event_log.log("BRIGHTNESS_GATE", blue_reason)
+        _consecutive_motion_frames = 0
+        _centroid_history.clear()
+        return False, frame
+
     contours, _ = cv2.findContours(fg_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
     # --- Filter 1: large-blob gate ---
@@ -322,11 +398,13 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
     # A person produces one dominant blob; windblown foliage scatters into
     # many small disconnected specks. Coherence = largest blob area / total
     # foreground pixels. Low coherence means the movement is fragmented.
+    # Use environment-specific coherence threshold (Step 3).
     total_fg = cv2.countNonZero(fg_mask)
     if total_fg > 0:
         largest_area = max(cv2.contourArea(c) for c in contours)
         coherence = largest_area / total_fg
-        if coherence < config.MIN_BLOB_COHERENCE:
+        min_coherence = adaptive_thresholds.get("min_blob_coherence", config.MIN_BLOB_COHERENCE)
+        if coherence < min_coherence:
             _consecutive_motion_frames = 0
             _centroid_history.clear()
             return False, frame
