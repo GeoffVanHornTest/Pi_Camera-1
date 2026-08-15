@@ -283,6 +283,75 @@ if os.path.exists(_OVERRIDES_PATH):
 # that crashes deque() at import.
 SCENE_CHANGE_WINDOW_FRAMES = int(SCENE_CHANGE_WINDOW_SEC * FPS)
 
+# --- Dynamic Threshold Profiles (Step 2: Environment-Based Tuning) ---
+# Threshold values tuned per lighting environment. Derived from BRIGHTNESS_ANALYSIS.md
+# study of 240 video clips across 4 IR configurations.
+#
+# Each environment has different optimal values:
+# - DAYTIME: High confidence in MOG2 alone
+# - TWILIGHT: Graduated gating as light fades
+# - NIGHT_NO_IR: Conservative settings for low light
+# - NIGHT_WITH_IR: Aggressive gating to reject false positives from IR transients
+# - ANOMALY: Fail-safe if environment cannot be classified
+THRESHOLD_PROFILES = {
+    "DAYTIME": {
+        "scene_change_threshold": 15.0,
+        "instant_step_threshold": 8.0,
+        "min_blob_coherence": 0.30,
+        "motion_threshold": 7500,
+        "apply_luma_gate": False,
+        "apply_blue_gate": False,
+        "luma_max": None,
+        "blue_min": None,
+    },
+    "TWILIGHT": {
+        "scene_change_threshold": 17.0,
+        "instant_step_threshold": 7.5,
+        "min_blob_coherence": 0.35,
+        "motion_threshold": 8000,
+        "apply_luma_gate": True,
+        "apply_blue_gate": False,
+        "luma_max": 85,
+        "blue_min": None,
+    },
+    "NIGHT_NO_IR": {
+        "scene_change_threshold": 18.0,
+        "instant_step_threshold": 8.0,
+        "min_blob_coherence": 0.35,
+        "motion_threshold": 8500,
+        "apply_luma_gate": True,
+        "apply_blue_gate": False,
+        "luma_max": 80,
+        "blue_min": None,
+    },
+    "NIGHT_WITH_IR": {
+        "scene_change_threshold": 20.0,
+        "instant_step_threshold": 6.0,
+        "min_blob_coherence": 0.40,
+        "motion_threshold": 8500,
+        "apply_luma_gate": True,
+        "apply_blue_gate": True,
+        "luma_max": 95,
+        "blue_min": 130,
+    },
+    "ANOMALY": {
+        "scene_change_threshold": 25.0,
+        "instant_step_threshold": 10.0,
+        "min_blob_coherence": 0.50,
+        "motion_threshold": 10000,
+        "apply_luma_gate": True,
+        "apply_blue_gate": False,
+        "luma_max": 90,
+        "blue_min": None,
+    },
+}
+
+# Environment classification thresholds
+BRIGHTNESS_THRESHOLD_DAY = 80
+BRIGHTNESS_THRESHOLD_TWILIGHT = 60
+BRIGHTNESS_THRESHOLD_NIGHT = 40
+BLUE_CHANNEL_THRESHOLD_IR = 110
+
 # --- Disk space guard ---
 # Minimum free space on the clips filesystem before a new recording is allowed
 # to start. If free space drops below this threshold the clip is skipped and a

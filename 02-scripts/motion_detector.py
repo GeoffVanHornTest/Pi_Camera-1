@@ -20,6 +20,169 @@ _scene_suppress_until: float = 0.0
 _last_gate_brightness: float = -1.0  # previous frame's background brightness; -1.0 = no prior frame
 
 
+# --- Brightness Metrics (Step 1: Helper Functions) ---
+
+def calculate_luma(frame: np.ndarray) -> float:
+    """Calculate luminance (Y channel) from BGR frame.
+
+    Luma = 0.299*R + 0.587*G + 0.114*B (ITU-R BT.601)
+    Perceptually accurate brightness metric.
+
+    Args:
+        frame: BGR numpy.ndarray from camera
+
+    Returns:
+        float: Mean luma value (0-255)
+    """
+    b, g, r = cv2.split(frame)
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    return np.mean(luma)
+
+
+def calculate_blue_channel(frame: np.ndarray) -> float:
+    """Calculate mean of blue channel.
+
+    Useful for IR illumination detection. IR lights reflect strongly
+    in blue channel when IR filter is present.
+
+    Args:
+        frame: BGR numpy.ndarray from camera
+
+    Returns:
+        float: Mean blue channel value (0-255)
+    """
+    b = frame[:, :, 0]  # OpenCV uses BGR order
+    return np.mean(b)
+
+
+def calculate_grey(frame: np.ndarray) -> float:
+    """Calculate grayscale mean (average of RGB).
+
+    Less perceptually accurate than luma, but simple.
+
+    Args:
+        frame: BGR numpy.ndarray from camera
+
+    Returns:
+        float: Mean grayscale value (0-255)
+    """
+    return np.mean(frame)
+
+
+def calculate_scene_change(luma_current: float, luma_previous: float) -> float:
+    """Calculate frame-to-frame brightness change.
+
+    Magnitude indicates scene activity or transitions. Used to detect
+    environment changes (lights on/off, AGC/AEC steps).
+
+    Args:
+        luma_current: Current frame's luma value
+        luma_previous: Previous frame's luma value
+
+    Returns:
+        float: Absolute difference in luma (0-255)
+    """
+    return abs(luma_current - luma_previous)
+
+
+# --- Lighting Environment Classification (Step 2) ---
+
+class LightingEnvironmentClassifier:
+    """Classifies lighting conditions based on frame brightness metrics.
+
+    Maintains state to smooth transitions between environments and prevent
+    flickering at environment boundaries.
+    """
+
+    def __init__(self):
+        """Initialize classifier with default state."""
+        self.current_env = "DAYTIME"
+        self.confidence = 1.0
+        self.history = []
+        self.max_history = 10
+
+    def classify(self, luma: float, blue: float, scene_change: float = 0) -> tuple:
+        """Classify environment based on brightness metrics.
+
+        Args:
+            luma: Luminance (0-255)
+            blue: Blue channel mean (0-255)
+            scene_change: Frame-to-frame brightness delta (default 0)
+
+        Returns:
+            tuple: (env_class, confidence) where env_class is one of:
+                'DAYTIME', 'TWILIGHT', 'NIGHT_NO_IR', 'NIGHT_WITH_IR', 'ANOMALY'
+                and confidence is 0.0-1.0
+        """
+        if luma > 80:
+            if blue > 100:
+                return "DAYTIME", 0.95
+            else:
+                return "ANOMALY", 0.70
+        elif 60 <= luma <= 80:
+            return "TWILIGHT", 0.85
+        else:
+            if blue > 110:
+                return "NIGHT_WITH_IR", 0.90
+            elif 90 <= blue <= 110:
+                return "NIGHT_NO_IR", 0.65
+            else:
+                return "NIGHT_NO_IR", 0.90
+
+    def update(self, luma: float, blue: float, scene_change: float = 0) -> tuple:
+        """Update environment state with hysteresis (smoothing).
+
+        Prevents rapid oscillation at environment boundaries.
+
+        Args:
+            luma: Luminance (0-255)
+            blue: Blue channel mean (0-255)
+            scene_change: Frame-to-frame brightness delta (default 0)
+
+        Returns:
+            tuple: (current_env, confidence)
+        """
+        env_candidate, confidence = self.classify(luma, blue, scene_change)
+
+        if confidence > 0.8:
+            self.current_env = env_candidate
+            self.confidence = confidence
+        else:
+            if env_candidate == self.current_env:
+                self.confidence = max(self.confidence, confidence)
+            elif confidence > 0.7:
+                self.current_env = env_candidate
+                self.confidence = confidence
+
+        self.history.append({
+            "luma": luma,
+            "blue": blue,
+            "env": self.current_env,
+            "confidence": self.confidence,
+        })
+
+        if len(self.history) > self.max_history:
+            self.history.pop(0)
+
+        return self.current_env, self.confidence
+
+    def get_current_env(self) -> str:
+        """Get current environment classification."""
+        return self.current_env
+
+    def get_debug_info(self) -> dict:
+        """Return debug info for logging."""
+        return {
+            "current_env": self.current_env,
+            "confidence": self.confidence,
+            "history_size": len(self.history),
+        }
+
+
+# Initialize global environment classifier instance
+_env_classifier = LightingEnvironmentClassifier()
+
+
 def reset_motion_state() -> None:
     """Reset per-event filter counters.
 
