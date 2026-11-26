@@ -118,7 +118,11 @@ class LightingEnvironmentClassifier:
             if blue > 100:
                 return "DAYTIME", 0.95
             else:
-                return "ANOMALY", 0.70
+                # Bright but non-blue: likely daytime (foliage, warm/tungsten
+                # lighting, overcast) rather than a genuine anomaly (#60).
+                # Lower confidence than the blue>100 case, but still enough
+                # to switch environment via the hysteresis check.
+                return "DAYTIME", 0.80
         elif 60 <= luma <= 80:
             return "TWILIGHT", 0.85
         else:
@@ -150,7 +154,7 @@ class LightingEnvironmentClassifier:
         else:
             if env_candidate == self.current_env:
                 self.confidence = max(self.confidence, confidence)
-            elif confidence > 0.7:
+            elif confidence >= 0.7:
                 self.current_env = env_candidate
                 self.confidence = confidence
 
@@ -177,6 +181,12 @@ class LightingEnvironmentClassifier:
             "confidence": self.confidence,
             "history_size": len(self.history),
         }
+
+    def reset(self) -> None:
+        """Reset to initial state so the next event classifies from scratch."""
+        self.current_env = "DAYTIME"
+        self.confidence = 1.0
+        self.history = []
 
 
 # Initialize global environment classifier instance
@@ -245,10 +255,12 @@ def reset_motion_state() -> None:
     its consecutive-frame count from scratch rather than inheriting leftover
     state from the previous clip.
     """
-    global _consecutive_motion_frames
+    global _consecutive_motion_frames, _prev_luma
     _consecutive_motion_frames = 0
     _centroid_history.clear()
     _brightness_history.clear()
+    _env_classifier.reset()
+    _prev_luma = -1.0
     # _scene_suppress_until intentionally NOT reset — the gate timer is a
     # property of the external scene, not of the per-clip detection state.
     # Zeroing it here would re-enable detection mid-transition if a clip
