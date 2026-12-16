@@ -74,7 +74,13 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
         str(_video_path), fourcc, config.FPS, (frame_width, frame_height)
     )
 
+    if not _video_writer.isOpened():
+        print(f"ERROR: Failed to open VideoWriter for {_video_path}")
+        print("  Check: codec availability, resolution, FPS, write permissions")
+        raise RuntimeError(f"Cannot open VideoWriter: {_video_path}")
+
     print(f"Recording to: {_results_dir}")
+    print(f"  Video: {frame_width}x{frame_height} @ {config.FPS} FPS, codec: mp4v")
     return _results_dir
 
 
@@ -150,9 +156,12 @@ def capture_frames(max_duration_sec=None):
                 display_frame, _frame_num, _motion_count, _start_time, metrics
             )
 
-            # Write to video file
+            # Write to video file with error checking
             if _video_writer is not None:
-                _video_writer.write(display_frame)
+                success = _video_writer.write(display_frame)
+                if not success:
+                    print(f"WARNING: Frame {_frame_num} write failed")
+                    # Don't exit, just warn and continue
 
             # Store for web streaming
             with _frame_lock:
@@ -171,16 +180,49 @@ def capture_frames(max_duration_sec=None):
 
 
 def close_recording():
-    """Close CSV and video files."""
+    """Close and verify CSV and video files."""
     global _csv_file, _video_writer
 
+    # Close CSV
     if _csv_file:
         _csv_file.close()
+        print("[Recording] CSV file closed")
 
+    # Release video writer with verification
     if _video_writer:
-        _video_writer.release()
+        success = _video_writer.release()
+        if success:
+            print("[Recording] VideoWriter released successfully")
+        else:
+            print("[Recording] WARNING: VideoWriter.release() returned False")
 
-    extra_info = f"Results saved to: {_results_dir}\nVideo file: {_video_path}"
+        # Verify file exists and has content
+        if _video_path.exists():
+            file_size_mb = _video_path.stat().st_size / (1024 * 1024)
+            print(f"[Recording] Video file: {_video_path.name} ({file_size_mb:.1f} MB)")
+
+            # Try to verify it's a valid MP4
+            import subprocess
+            try:
+                result = subprocess.run(
+                    ['ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
+                     '-of', 'default=noprint_wrappers=1:nokey=1:noquote=1',
+                     str(_video_path)],
+                    capture_output=True, text=True, timeout=5
+                )
+                if result.returncode == 0:
+                    duration = float(result.stdout.strip())
+                    print(f"[Recording] ✓ Valid MP4 video: {duration:.1f}s duration")
+                else:
+                    print(f"[Recording] ✗ INVALID MP4 - ffprobe failed: {result.stderr}")
+            except Exception as e:
+                print(f"[Recording] Could not verify MP4: {e}")
+        else:
+            print(f"[Recording] ✗ ERROR: Video file not found: {_video_path}")
+
+    extra_info = f"Results saved to: {_results_dir}"
+    if _video_path:
+        extra_info += f"\nVideo: {_video_path.name}"
     motion_monitor.print_session_summary(_frame_num, _motion_count, _start_time, extra_info)
 
 
