@@ -67,10 +67,10 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
     # Initialize video writer
     frame_width = config.RESOLUTION[0] if hasattr(config, 'RESOLUTION') else 1280
     frame_height = config.RESOLUTION[1] if hasattr(config, 'RESOLUTION') else 720
-    _video_path = _results_dir / "recording.mp4"
 
-    # Try MJPEG (Motion JPEG) - more robust with OpenCV
+    # Try MJPEG (Motion JPEG) - more robust with OpenCV, uses AVI container
     fourcc_primary = cv2.VideoWriter_fourcc(*'MJPG')
+    _video_path = _results_dir / "recording.avi"
     _video_writer = cv2.VideoWriter(
         str(_video_path), fourcc_primary, config.FPS, (frame_width, frame_height)
     )
@@ -78,6 +78,8 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
     codec_used = 'MJPG'
     if not _video_writer.isOpened():
         print(f"WARNING: MJPG codec failed, trying mp4v...")
+        # mp4v requires MP4 container
+        _video_path = _results_dir / "recording.mp4"
         fourcc_fallback = cv2.VideoWriter_fourcc(*'mp4v')
         _video_writer = cv2.VideoWriter(
             str(_video_path), fourcc_fallback, config.FPS, (frame_width, frame_height)
