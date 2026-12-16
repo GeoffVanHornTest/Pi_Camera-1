@@ -226,8 +226,25 @@ def close_recording():
             file_size_mb = _video_path.stat().st_size / (1024 * 1024)
             print(f"[Recording] Video file: {_video_path.name} ({file_size_mb:.1f} MB)")
 
-            # Try to verify it's a valid MP4
+            # Remux with ffmpeg to properly finalize the MP4 container
             import subprocess
+            temp_path = _video_path.parent / f"{_video_path.stem}_temp.mp4"
+            try:
+                print("[Recording] Finalizing MP4 container with ffmpeg...")
+                result = subprocess.run(
+                    ['ffmpeg', '-i', str(_video_path), '-c', 'copy', '-y', str(temp_path)],
+                    capture_output=True, text=True, timeout=120
+                )
+                if result.returncode == 0:
+                    _video_path.unlink()
+                    temp_path.rename(_video_path)
+                    print("[Recording] MP4 remuxed successfully")
+                else:
+                    print("[Recording] ffmpeg remux failed, checking original...")
+            except Exception as e:
+                print(f"[Recording] Could not remux MP4: {e}")
+
+            # Verify it's a valid MP4
             try:
                 result = subprocess.run(
                     ['ffprobe', '-v', 'quiet', '-show_entries', 'format=duration',
@@ -237,9 +254,9 @@ def close_recording():
                 )
                 if result.returncode == 0:
                     duration = float(result.stdout.strip())
-                    print(f"[Recording] ✓ Valid MP4 video: {duration:.1f}s duration")
+                    print(f"[Recording] Valid MP4 video: {duration:.1f}s duration")
                 else:
-                    print(f"[Recording] ✗ INVALID MP4 - ffprobe failed: {result.stderr}")
+                    print(f"[Recording] INVALID MP4 - ffprobe failed")
             except Exception as e:
                 print(f"[Recording] Could not verify MP4: {e}")
         else:
