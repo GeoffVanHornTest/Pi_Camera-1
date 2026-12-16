@@ -75,12 +75,14 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
         str(_video_path), fourcc_primary, config.FPS, (frame_width, frame_height)
     )
 
+    codec_used = 'mp4v'
     if not _video_writer.isOpened():
         print(f"WARNING: mp4v codec failed, trying H264...")
         fourcc_fallback = cv2.VideoWriter_fourcc(*'H264')
         _video_writer = cv2.VideoWriter(
             str(_video_path), fourcc_fallback, config.FPS, (frame_width, frame_height)
         )
+        codec_used = 'H264'
 
     if not _video_writer.isOpened():
         print(f"ERROR: Failed to open VideoWriter for {_video_path}")
@@ -89,8 +91,7 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
         print("  Check: codec availability, resolution, FPS, write permissions")
         raise RuntimeError(f"Cannot open VideoWriter: {_video_path}")
 
-    print(f"[Recording] VideoWriter opened successfully")
-    print(f"  Codec: {'H264' if _video_writer.get(cv2.CAP_PROP_FOURCC) == fourcc_fallback else 'mp4v'}")
+    print(f"[Recording] VideoWriter opened successfully with {codec_used}")
     print(f"  Dims: {frame_width}x{frame_height}")
     print(f"  FPS: {config.FPS}")
 
