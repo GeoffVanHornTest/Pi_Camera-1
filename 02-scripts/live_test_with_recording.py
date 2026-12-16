@@ -69,24 +69,24 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
     frame_height = config.RESOLUTION[1] if hasattr(config, 'RESOLUTION') else 720
     _video_path = _results_dir / "recording.mp4"
 
-    # Try mp4v codec, fall back to H264 if it fails
-    fourcc_primary = cv2.VideoWriter_fourcc(*'mp4v')
+    # Try MJPEG (Motion JPEG) - more robust with OpenCV
+    fourcc_primary = cv2.VideoWriter_fourcc(*'MJPG')
     _video_writer = cv2.VideoWriter(
         str(_video_path), fourcc_primary, config.FPS, (frame_width, frame_height)
     )
 
-    codec_used = 'mp4v'
+    codec_used = 'MJPG'
     if not _video_writer.isOpened():
-        print(f"WARNING: mp4v codec failed, trying H264...")
-        fourcc_fallback = cv2.VideoWriter_fourcc(*'H264')
+        print(f"WARNING: MJPG codec failed, trying mp4v...")
+        fourcc_fallback = cv2.VideoWriter_fourcc(*'mp4v')
         _video_writer = cv2.VideoWriter(
             str(_video_path), fourcc_fallback, config.FPS, (frame_width, frame_height)
         )
-        codec_used = 'H264'
+        codec_used = 'mp4v'
 
     if not _video_writer.isOpened():
         print(f"ERROR: Failed to open VideoWriter for {_video_path}")
-        print(f"  Tried: mp4v, H264")
+        print(f"  Tried: MJPG, mp4v")
         print(f"  Dims: {frame_width}x{frame_height} @ {config.FPS} FPS")
         print("  Check: codec availability, resolution, FPS, write permissions")
         raise RuntimeError(f"Cannot open VideoWriter: {_video_path}")
@@ -226,23 +226,24 @@ def close_recording():
             file_size_mb = _video_path.stat().st_size / (1024 * 1024)
             print(f"[Recording] Video file: {_video_path.name} ({file_size_mb:.1f} MB)")
 
-            # Remux with ffmpeg to properly finalize the MP4 container
-            import subprocess
-            temp_path = _video_path.parent / f"{_video_path.stem}_temp.mp4"
-            try:
-                print("[Recording] Finalizing MP4 container with ffmpeg...")
-                result = subprocess.run(
-                    ['ffmpeg', '-i', str(_video_path), '-c', 'copy', '-y', str(temp_path)],
-                    capture_output=True, text=True, timeout=120
-                )
-                if result.returncode == 0:
-                    _video_path.unlink()
-                    temp_path.rename(_video_path)
-                    print("[Recording] MP4 remuxed successfully")
-                else:
-                    print("[Recording] ffmpeg remux failed, checking original...")
-            except Exception as e:
-                print(f"[Recording] Could not remux MP4: {e}")
+            # If MP4 format, remux with ffmpeg to ensure proper container finalization
+            if _video_path.suffix.lower() == '.mp4':
+                import subprocess
+                temp_path = _video_path.parent / f"{_video_path.stem}_temp.mp4"
+                try:
+                    print("[Recording] Finalizing MP4 container with ffmpeg...")
+                    result = subprocess.run(
+                        ['ffmpeg', '-i', str(_video_path), '-c', 'copy', '-y', str(temp_path)],
+                        capture_output=True, text=True, timeout=120
+                    )
+                    if result.returncode == 0:
+                        _video_path.unlink()
+                        temp_path.rename(_video_path)
+                        print("[Recording] MP4 remuxed successfully")
+                    else:
+                        print("[Recording] ffmpeg remux failed")
+                except Exception as e:
+                    print(f"[Recording] Could not remux MP4: {e}")
 
             # Verify it's a valid MP4
             try:
