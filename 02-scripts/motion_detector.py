@@ -9,6 +9,7 @@ import numpy as np
 
 _bg_subtractor = cv2.createBackgroundSubtractorMOG2(detectShadows=False)
 _last_motion = 0.0
+_latest_fg_mask = None  # Store latest foreground mask for visualization
 
 # Filter state — reset between motion events via reset_motion_state().
 _consecutive_motion_frames = 0  # count of back-to-back frames that passed all blob checks
@@ -327,7 +328,9 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
 
     # Always apply MOG2 so the model keeps adapting to the current scene,
     # even when the scene-change gate is suppressing motion detection below.
+    global _latest_fg_mask
     fg_mask = _bg_subtractor.apply(frame)
+    _latest_fg_mask = fg_mask  # Store for visualization
 
     # Gate brightness from background pixels only — excludes any large/close
     # subject from shifting the brightness metric and arming the gate against
@@ -442,6 +445,19 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
         return False, frame
 
     return True, frame
+
+
+def get_fg_mask() -> np.ndarray:
+    """Return the latest foreground mask from MOG2.
+
+    Used for visualization — shows all detected motion regions as white pixels.
+    Call after detect() to get the current frame's mask.
+
+    Returns:
+        np.ndarray: Foreground mask (same shape as frame, binary 0/255 values)
+    """
+    global _latest_fg_mask
+    return _latest_fg_mask if _latest_fg_mask is not None else np.array([])
 
 
 def new_event_allowed() -> bool:

@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Live motion detection with CSV logging and video recording.
+
+Combines live web streaming with:
+- Frame-level CSV logging (motion, brightness, environment)
+- Continuous video recording to MP4
+- Real-time web display with motion overlays
+"""
+
+import csv
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import cv2
+from flask import Flask, render_template_string, Response
+
+import camera
+import config
+import motion_detector
+import motion_monitor
+
+
+app = Flask(__name__)
+
+# Global state
+_frame_lock = threading.Lock()
+_latest_frame = None
+_start_time = time.time()
+_frame_num = 0
+_motion_count = 0
+
+# Recording state
+_results_dir = None
+_csv_file = None
+_csv_writer = None
+_video_writer = None
+_video_path = None
+
+
+def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
+    """Initialize recording directories and files."""
+    global _results_dir, _csv_file, _csv_writer, _video_writer, _video_path
+
+    results_base = Path(results_base_dir)
+    results_base.mkdir(parents=True, exist_ok=True)
+
+    # Create session directory with timestamp
+    test_start = datetime.now()
+    session_name = f"{test_start.strftime('%Y%m%d_%H%M%S')}_live_test"
+    _results_dir = results_base / session_name
+    _results_dir.mkdir(parents=True, exist_ok=True)
+
+    # Initialize CSV
+    csv_path = _results_dir / "detections.csv"
+    _csv_file = open(csv_path, 'w', newline='')
+    _csv_writer = csv.DictWriter(
+        _csv_file,
+        fieldnames=[
+            'timestamp', 'frame_number', 'elapsed_seconds', 'motion_detected',
+            'env', 'luma', 'blue', 'scene_change', 'gate_decision'
+        ]
+    )
+    _csv_writer.writeheader()
+
+    # Initialize video writer
+    frame_width = config.RESOLUTION[0] if hasattr(config, 'RESOLUTION') else 1280
+    frame_height = config.RESOLUTION[1] if hasattr(config, 'RESOLUTION') else 720
+    _video_path = _results_dir / "recording.mp4"
+
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    _video_writer = cv2.VideoWriter(
+        str(_video_path), fourcc, config.FPS, (frame_width, frame_height)
+    )
+
+    print(f"Recording to: {_results_dir}")
+    return _results_dir
+
+
+def log_frame_to_csv(motion, metrics):
+    """Log frame data to CSV."""
+    global _csv_writer, _csv_file
+
+    if _csv_writer is None:
+        return
+
+    elapsed = time.time() - _start_time
+    _csv_writer.writerow({
+        'timestamp': datetime.now().isoformat(),
+        'frame_number': _frame_num,
+        'elapsed_seconds': f'{elapsed:.1f}',
+        'motion_detected': motion,
+        'env': 'UNKNOWN',
+        'luma': f'{metrics["luma_mean"]:.1f}',
+        'blue': f'{metrics["blue_mean"]:.1f}',
+        'scene_change': '0.0',
+        'gate_decision': 'PASS' if motion else 'GATE'
+    })
+    _csv_file.flush()
+
+
+def capture_frames():
+    """Background thread that captures and processes frames."""
+    global _latest_frame, _frame_num, _motion_count, _video_writer
+
+    motion_monitor.print_session_header("LIVE MOTION DETECTION WITH RECORDING")
+    print("Open browser to: http://localhost:5000")
+    print(f"Results saved to: {_results_dir}")
+    print("Press Ctrl+C to stop")
+    print("=" * 70)
+    print()
+
+    try:
+        while True:
+            frame = camera.get_frame()
+            if frame is None:
+                print("ERROR: get_frame() returned None")
+                time.sleep(0.1)
+                continue
+
+            motion, _ = motion_detector.detect(frame)
+
+            _frame_num += 1
+            if motion:
+                _motion_count += 1
+
+            # Calculate metrics
+            metrics = motion_monitor.calculate_metrics(frame)
+            elapsed_sec = time.time() - _start_time
+
+            # Log to CSV
+            log_frame_to_csv(motion, metrics)
+
+            # Terminal output
+            motion_monitor.log_terminal_event(_frame_num, motion, metrics, elapsed_sec)
+
+            # Prepare display frame with overlays
+            display_frame = motion_monitor.draw_motion_overlays(frame, motion)
+            display_frame = motion_monitor.add_text_overlay(
+                display_frame, _frame_num, _motion_count, _start_time, metrics
+            )
+
+            # Write to video file
+            if _video_writer is not None:
+                _video_writer.write(display_frame)
+
+            # Store for web streaming
+            with _frame_lock:
+                _latest_frame = display_frame
+
+            time.sleep(0.01)
+
+    except KeyboardInterrupt:
+        print("\n\nShutdown requested...")
+    except Exception as e:
+        print(f"ERROR in capture thread: {e}")
+        import traceback
+        traceback.print_exc()
+    finally:
+        close_recording()
+
+
+def close_recording():
+    """Close CSV and video files."""
+    global _csv_file, _video_writer
+
+    if _csv_file:
+        _csv_file.close()
+
+    if _video_writer:
+        _video_writer.release()
+
+    extra_info = f"Results saved to: {_results_dir}\nVideo file: {_video_path}"
+    motion_monitor.print_session_summary(_frame_num, _motion_count, _start_time, extra_info)
+
+
+def generate_frames():
+    """Generator that yields JPEG frames for streaming."""
+    while True:
+        with _frame_lock:
+            if _latest_frame is None:
+                time.sleep(0.03)
+                continue
+            frame = _latest_frame.copy()
+
+        ret, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not ret:
+            continue
+        frame_bytes = buffer.tobytes()
+
+        yield (b'--frame\r\n'
+               b'Content-Type: image/jpeg\r\n'
+               b'Content-Length: ' + str(len(frame_bytes)).encode() + b'\r\n\r\n'
+               + frame_bytes + b'\r\n')
+
+        time.sleep(0.03)
+
+
+@app.route('/')
+def index():
+    """Serve the main page."""
+    html = '''
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Live Motion Detection (Recording)</title>
+        <style>
+            body {
+                font-family: Arial, sans-serif;
+                margin: 0;
+                padding: 20px;
+                background-color: #1a1a1a;
+                color: #fff;
+            }
+            h1 { text-align: center; color: #0f0; }
+            .container { max-width: 1200px; margin: 0 auto; }
+            #video-container {
+                position: relative;
+                width: 100%;
+                max-width: 1024px;
+                margin: 20px auto;
+                background-color: #000;
+                border: 3px solid #333;
+            }
+            #stream { width: 100%; display: block; }
+            .info {
+                text-align: center;
+                margin-top: 20px;
+                font-size: 14px;
+                color: #aaa;
+            }
+            .status {
+                text-align: center;
+                padding: 10px;
+                margin: 10px 0;
+                background-color: #222;
+                border-radius: 5px;
+                border: 1px solid #444;
+            }
+            .recording {
+                background-color: #440000;
+                border-color: #ff0000;
+                color: #ff6666;
+                font-weight: bold;
+            }
+        </style>
+    </head>
+    <body>
+        <h1>Live Motion Detection Monitor (Recording)</h1>
+        <div class="container">
+            <div class="status recording">
+                🔴 RECORDING - Results saved to CSV and video file
+                <br>Yellow = background | Green boxes = motion | Red border = detected
+            </div>
+            <div id="video-container">
+                <img id="stream" src="/video_feed" />
+            </div>
+            <div class="info">
+                <p>Auto-streaming live from camera with simultaneous recording</p>
+                <p>Close browser to stop</p>
+            </div>
+        </div>
+    </body>
+    </html>
+    '''
+    return render_template_string(html)
+
+
+@app.route('/video_feed')
+def video_feed():
+    """Stream video frames as MJPEG."""
+    return Response(generate_frames(),
+                    mimetype='multipart/x-mixed-replace; boundary=frame')
+
+
+if __name__ == "__main__":
+    initialize_recording()
+
+    capture_thread = threading.Thread(target=capture_frames, daemon=True)
+    capture_thread.start()
+
+    app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
