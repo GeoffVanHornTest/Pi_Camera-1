@@ -82,18 +82,14 @@ def run_test(test_time, test_name):
     print(f"Duration: {DURATION_MINUTES} minutes")
     print(f"Output: {RESULTS_BASE_DIR}\n")
 
-    # Run live_test_with_recording.py
+    # Run live_test_with_recording.py with duration limit
     try:
         cmd = [
-            "uv", "run", "python", "live_test_with_recording.py"
+            "uv", "run", "python", "live_test_with_recording.py",
+            f"--duration={DURATION_MINUTES}"
         ]
 
-        # Set environment to auto-exit after duration
-        # Note: live_test_with_recording runs until Ctrl+C
-        # For this test plan, user needs to manually stop after ~60 minutes
-        # Or we could modify live_test_with_recording to support --duration flag
-
-        result = subprocess.run(cmd, cwd=SCRIPTS_DIR, timeout=DURATION_MINUTES * 60 + 60)
+        result = subprocess.run(cmd, cwd=SCRIPTS_DIR, timeout=DURATION_MINUTES * 60 + 120)
 
         if result.returncode == 0:
             print(f"\n✓ Test completed: {test_name}")

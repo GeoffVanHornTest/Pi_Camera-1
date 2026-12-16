@@ -100,19 +100,28 @@ def log_frame_to_csv(motion, metrics):
     _csv_file.flush()
 
 
-def capture_frames():
-    """Background thread that captures and processes frames."""
+def capture_frames(max_duration_sec=None):
+    """Background thread that captures and processes frames.
+
+    Args:
+        max_duration_sec: Optional max duration in seconds (None = run until Ctrl+C)
+    """
     global _latest_frame, _frame_num, _motion_count, _video_writer
 
     motion_monitor.print_session_header("LIVE MOTION DETECTION WITH RECORDING")
     print("Open browser to: http://localhost:5000")
     print(f"Results saved to: {_results_dir}")
+    if max_duration_sec:
+        print(f"Duration limit: {max_duration_sec/60:.0f} minutes")
     print("Press Ctrl+C to stop")
     print("=" * 70)
     print()
 
     try:
         while True:
+            if max_duration_sec and (time.time() - _start_time) > max_duration_sec:
+                print(f"\nDuration limit reached ({max_duration_sec/60:.0f} min). Shutting down...")
+                break
             frame = camera.get_frame()
             if frame is None:
                 print("ERROR: get_frame() returned None")
@@ -275,9 +284,17 @@ def video_feed():
 
 
 if __name__ == "__main__":
+    import sys
+
+    # Parse --duration=N (N in minutes)
+    max_duration = None
+    for arg in sys.argv[1:]:
+        if arg.startswith('--duration='):
+            max_duration = int(arg.split('=')[1]) * 60  # Convert to seconds
+
     initialize_recording()
 
-    capture_thread = threading.Thread(target=capture_frames, daemon=True)
+    capture_thread = threading.Thread(target=capture_frames, args=(max_duration,), daemon=True)
     capture_thread.start()
 
     app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
