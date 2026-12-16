@@ -69,15 +69,30 @@ def initialize_recording(results_base_dir="/home/pi/pi_camera_live_tests"):
     frame_height = config.RESOLUTION[1] if hasattr(config, 'RESOLUTION') else 720
     _video_path = _results_dir / "recording.mp4"
 
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    # Try mp4v codec, fall back to H264 if it fails
+    fourcc_primary = cv2.VideoWriter_fourcc(*'mp4v')
     _video_writer = cv2.VideoWriter(
-        str(_video_path), fourcc, config.FPS, (frame_width, frame_height)
+        str(_video_path), fourcc_primary, config.FPS, (frame_width, frame_height)
     )
 
     if not _video_writer.isOpened():
+        print(f"WARNING: mp4v codec failed, trying H264...")
+        fourcc_fallback = cv2.VideoWriter_fourcc(*'H264')
+        _video_writer = cv2.VideoWriter(
+            str(_video_path), fourcc_fallback, config.FPS, (frame_width, frame_height)
+        )
+
+    if not _video_writer.isOpened():
         print(f"ERROR: Failed to open VideoWriter for {_video_path}")
+        print(f"  Tried: mp4v, H264")
+        print(f"  Dims: {frame_width}x{frame_height} @ {config.FPS} FPS")
         print("  Check: codec availability, resolution, FPS, write permissions")
         raise RuntimeError(f"Cannot open VideoWriter: {_video_path}")
+
+    print(f"[Recording] VideoWriter opened successfully")
+    print(f"  Codec: {'H264' if _video_writer.get(cv2.CAP_PROP_FOURCC) == fourcc_fallback else 'mp4v'}")
+    print(f"  Dims: {frame_width}x{frame_height}")
+    print(f"  FPS: {config.FPS}")
 
     print(f"Recording to: {_results_dir}")
     print(f"  Video: {frame_width}x{frame_height} @ {config.FPS} FPS, codec: mp4v")
@@ -158,9 +173,18 @@ def capture_frames(max_duration_sec=None):
 
             # Write to video file with error checking
             if _video_writer is not None:
+                # Ensure frame is in BGR format and correct type
+                if display_frame.dtype != 'uint8':
+                    display_frame = display_frame.astype('uint8')
+
                 success = _video_writer.write(display_frame)
                 if not success:
-                    print(f"WARNING: Frame {_frame_num} write failed")
+                    if _frame_num <= 3:
+                        h, w = display_frame.shape[:2]
+                        print(f"WARNING: Frame {_frame_num} write failed")
+                        print(f"  Frame shape: {display_frame.shape}, dtype: {display_frame.dtype}")
+                        print(f"  Expected dims: {config.RESOLUTION}")
+                        print(f"  Is opened: {_video_writer.isOpened()}")
                     # Don't exit, just warn and continue
 
             # Store for web streaming
