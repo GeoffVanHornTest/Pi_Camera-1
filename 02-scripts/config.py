@@ -22,11 +22,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # --- Camera ---
-# RESOLUTION is a (width, height) tuple in pixels. 1280x720 (720p) balances
-# detail and encoder load on the Pi 4 — confirmed <1% frame drop in field tests.
-# FPS is frames per second captured — 30 is standard for smooth video.
-RESOLUTION = (1280, 720)
-FPS = 30
+# RESOLUTION is a (width, height) tuple in pixels. 640x360 (360p) reduces
+# file size for validation testing while maintaining reasonable detail.
+# FPS is frames per second captured — 10 fps reduces file size for testing.
+RESOLUTION = (640, 360)
+FPS = 10
 
 # --- Motion detection ---
 # MOTION_THRESHOLD is the minimum contour area in pixels that counts as
