@@ -43,9 +43,10 @@ FPS = 10
 # MOTION_THRESHOLD_NIGHT is used in IR/dark mode. Previously 25000 — lowered to 7500 after
 # field analysis (#19) showed 25000 suppressed real motion; Blue-channel inflation (#60) was
 # also masking night mode entirely. Brightness now derived from grayscale, not Blue channel.
+# Further lowered to 5000 to catch smaller motion events (validation testing).
 # BRIGHTNESS_THRESHOLD is the mean grayscale pixel value (0-255) separating day from night.
-MOTION_THRESHOLD_DAY = 7500
-MOTION_THRESHOLD_NIGHT = 7500
+MOTION_THRESHOLD_DAY = 5000
+MOTION_THRESHOLD_NIGHT = 5000
 BRIGHTNESS_THRESHOLD = 60
 MOTION_COOLDOWN_SEC = 10
 
