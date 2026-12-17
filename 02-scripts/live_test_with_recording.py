@@ -372,6 +372,7 @@ def video_feed():
 
 if __name__ == "__main__":
     import sys
+    from werkzeug.serving import make_server
 
     # Parse --duration=N (N in minutes)
     max_duration = None
@@ -381,7 +382,18 @@ if __name__ == "__main__":
 
     initialize_recording()
 
-    capture_thread = threading.Thread(target=capture_frames, args=(max_duration,), daemon=True)
+    # Create Flask server in a separate thread
+    server = make_server('0.0.0.0', 5000, app)
+    flask_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    flask_thread.start()
+
+    # Start capture thread
+    capture_thread = threading.Thread(target=capture_frames, args=(max_duration,), daemon=False)
     capture_thread.start()
 
-    app.run(host='0.0.0.0', port=5000, debug=False, threaded=True)
+    # Wait for capture to complete
+    capture_thread.join()
+
+    # Shutdown Flask server
+    server.shutdown()
+    close_recording()
