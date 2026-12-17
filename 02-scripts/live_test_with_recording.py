@@ -8,6 +8,7 @@ Combines live web streaming with:
 """
 
 import csv
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -230,7 +231,6 @@ def close_recording():
 
             # If MP4 format, remux with ffmpeg to ensure proper container finalization
             if _video_path.suffix.lower() == '.mp4':
-                import subprocess
                 temp_path = _video_path.parent / f"{_video_path.stem}_temp.mp4"
                 try:
                     print("[Recording] Finalizing MP4 container with ffmpeg...")

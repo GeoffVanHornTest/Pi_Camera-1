@@ -38,7 +38,7 @@ def parse_time(time_str):
     return datetime.combine(today, datetime.min.time()).replace(hour=hour, minute=minute)
 
 
-def run_test(test_time, test_name):
+def run_test(test_time, test_name, wait_after=False):
     """Run a single recording test at specified time."""
     scheduled = parse_time(test_time)
     now = datetime.now()
@@ -80,16 +80,26 @@ def run_test(test_time, test_name):
 
         if result.returncode == 0:
             print(f"\n[{datetime.now().strftime('%H:%M:%S')}] ✓ Test completed: {test_name}")
+            # Wait 30 seconds for camera to fully release
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Waiting 30 seconds for camera cleanup...")
+            time.sleep(30)
             return True
         else:
             print(f"\n[{datetime.now().strftime('%H:%M:%S')}] ✗ Test failed: {test_name}")
+            # Still wait before next test
+            print(f"[{datetime.now().strftime('%H:%M:%S')}] Waiting 30 seconds before retry...")
+            time.sleep(30)
             return False
 
     except subprocess.TimeoutExpired:
         print(f"\n[{datetime.now().strftime('%H:%M:%S')}] ⚠ Test timeout after {DURATION_MINUTES} minutes")
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] Waiting 30 seconds for camera cleanup...")
+        time.sleep(30)
         return True  # Still consider it complete
     except Exception as e:
         print(f"\n[{datetime.now().strftime('%H:%M:%S')}] ✗ Error running test: {e}")
+        print(f"[{datetime.now().strftime('%H:%M:%S')}] Waiting 30 seconds before retry...")
+        time.sleep(30)
         return False
 
 
