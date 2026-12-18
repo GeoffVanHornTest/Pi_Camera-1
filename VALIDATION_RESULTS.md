@@ -11,12 +11,12 @@
 
 | Test # | Date | Time | Lighting Condition | Duration | Frames | Motions Detected | % of Frames | File Location | Notes |
 |--------|------|------|-------------------|----------|--------|------------------|------------|---------------|-------|
-| 1 | 2026-12-16 | 22:06-23:06 | Dark (IR Active) | 60 min | 1835 | 0 | 0.0% | `/home/pi/pi_camera_live_tests/20261216_220602_live_test/` | IR LEDs + filter active; Environment=UNKNOWN; MOG2 foreground in 100% frames |
-| 2 | 2026-12-17 | 09:00-10:00 | Early morning (twilight) | 60 min | TBD | TBD | TBD | `/home/pi/pi_camera_live_tests/[YYYYMMDD_HHMMSS]_live_test/` | Pre-sunrise |
-| 3 | 2026-12-17 | 11:00-12:00 | Mid-morning (early daylight) | 60 min | TBD | TBD | TBD | `/home/pi/pi_camera_live_tests/[YYYYMMDD_HHMMSS]_live_test/` | Early daylight |
-| 4 | 2026-12-17 | 13:00-14:00 | Midday (peak daylight) | 60 min | TBD | TBD | TBD | `/home/pi/pi_camera_live_tests/[YYYYMMDD_HHMMSS]_live_test/` | Peak lighting |
-| 5 | 2026-12-17 | 15:00-16:00 | Afternoon (late daylight) | 60 min | TBD | TBD | TBD | `/home/pi/pi_camera_live_tests/[YYYYMMDD_HHMMSS]_live_test/` | Late daylight |
-| 6 | 2026-12-17 | 17:00-18:00 | Evening (post-sunset, twilight) | 60 min | TBD | TBD | TBD | `/home/pi/pi_camera_live_tests/[YYYYMMDD_HHMMSS]_live_test/` | Post-sunset |
+| 1 | 2026-12-16 | 22:06-23:06 | Dark (IR Active) | 60 min | 1,843 | 0 | 0.0% | `/home/pi/pi_camera_live_tests/20261216_220602_live_test/` | IR LEDs + filter active; Environment=UNKNOWN; MOG2 foreground in 100% frames |
+| 2 | 2026-12-17 | 09:00-10:00 | Early morning (twilight) | 60 min | 32,789 | 31 | 0.1% | `/home/pi/pi_camera_live_tests/20261217_090002_live_test/` | Pre-sunrise; Twilight conditions |
+| 3 | 2026-12-17 | 11:00-12:00 | Mid-morning (daylight) | 60 min | 22,356 | 43 | 0.2% | `/home/pi/pi_camera_live_tests/20261217_110001_live_test/` | Early daylight |
+| 4 | 2026-12-17 | 15:30 | Afternoon (late daylight) | 60 min | 18,430 | 28 | 0.2% | `/home/pi/pi_camera_live_tests/20261217_152516_live_test/` | Late afternoon daylight |
+| 5 | 2026-12-17 | 17:00-18:00 | Evening (post-sunset, twilight) | 60 min | 20,011 | 117 | 0.6% | `/home/pi/pi_camera_live_tests/20261217_165543_live_test/` | Post-sunset; Best detection rate |
+| 6 | 2026-12-17 | TBD | TBD | TBD | TBD | TBD | TBD | TBD | Pending if 6th test runs |
 
 ## Detailed Analysis Per Test
 
@@ -80,6 +80,26 @@
 
 ### Test 6: Evening (Twilight) - TBD
 *Analysis to be completed after test run*
+
+---
+
+## Pipeline Gap Analysis (In Progress)
+
+**Purpose:** Compare MOG2 foreground detection rates against final CSV motion_detected results to identify where filtering is removing detections.
+
+**Key Insight:** User observed responsive green box detection (MOG2 foreground) in real-time, but CSV shows near-zero detections. This gap analysis will reveal which of the 5 filter stages is the bottleneck.
+
+### Foreground Detection vs CSV Results
+
+| Test | Lighting | Total Frames | MOG2 Foreground % | CSV motion_detected % | GAP % | Filtering Ratio |
+|------|----------|--------------|-------------------|-----------------------|-------|-----------------|
+| 1 | Dark (IR) | 1,843 | *Analyzing* | 0.0% | *Analyzing* | *Analyzing* |
+| 2 | Early Morning | 32,789 | *Analyzing* | 0.1% | *Analyzing* | *Analyzing* |
+| 3 | Mid-Morning | 22,356 | *Analyzing* | 0.2% | *Analyzing* | *Analyzing* |
+| 4 | Afternoon | 18,430 | *Analyzing* | 0.2% | *Analyzing* | *Analyzing* |
+| 5 | Evening | 20,011 | *Analyzing* | 0.6% | *Analyzing* | *Analyzing* |
+
+**Analysis Status:** Agent processing all 5 videos with MOG2 frame-by-frame analysis...
 
 ---
 

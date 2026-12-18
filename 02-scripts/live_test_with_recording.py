@@ -116,7 +116,7 @@ def log_frame_to_csv(motion, metrics):
         'frame_number': _frame_num,
         'elapsed_seconds': f'{elapsed:.1f}',
         'motion_detected': motion,
-        'env': 'UNKNOWN',
+        'env': motion_detector.get_current_env(),
         'luma': f'{metrics["luma_mean"]:.1f}',
         'blue': f'{metrics["blue_mean"]:.1f}',
         'scene_change': '0.0',

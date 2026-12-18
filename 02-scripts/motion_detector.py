@@ -447,6 +447,18 @@ def detect(frame: np.ndarray) -> tuple[bool, np.ndarray]:
     return True, frame
 
 
+def get_current_env() -> str:
+    """Return the current environment classification.
+
+    Call after detect() to get the environment classification for the current frame.
+
+    Returns:
+        str: One of 'DAYTIME', 'TWILIGHT', 'NIGHT_NO_IR', 'NIGHT_WITH_IR', 'ANOMALY'
+    """
+    global _env_classifier
+    return _env_classifier.get_current_env()
+
+
 def get_fg_mask() -> np.ndarray:
     """Return the latest foreground mask from MOG2.
 
