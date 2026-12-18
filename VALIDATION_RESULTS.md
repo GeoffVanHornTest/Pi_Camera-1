@@ -162,5 +162,22 @@
 
 ---
 
-**Last Updated:** 2026-12-16 22:30
-**Test Status:** 1 of 6 complete
+**Last Updated:** 2026-12-17 (Session 2)
+**Test Status:** 6 of 6 complete — Re-analysis in progress
+
+## Recent Fixes (Session 2)
+
+### Critical Bug Found and Fixed: Environment Classifier Not Logged
+- **Issue:** CSV env column showed 'UNKNOWN' for all 110,318 frames across all tests
+- **Impact:** System was using ANOMALY profile (motion_threshold=10000) instead of correct environment-specific profiles with lower thresholds
+- **Root cause:** Hardcoded 'UNKNOWN' in CSV logging, even though classifier was working
+- **Fix applied:** Added `get_current_env()` accessor to motion_detector.py and updated CSV logging
+- **Expected result:** Future tests will show correct environment (DAYTIME/TWILIGHT/NIGHT_NO_IR/NIGHT_WITH_IR)
+- **Commit:** 3e88c51 "fix: log actual environment classification instead of UNKNOWN to CSV"
+
+### Foreground Analysis Agent
+- **Status:** Processing all 6 video files with MOG2 background subtraction
+- **Started:** 2026-12-17 ~16:35
+- **Input:** 110,318 total frames across 6 tests
+- **Output:** Frame-by-frame MOG2 foreground area, threshold pass rates, CSV comparison
+- **Purpose:** Identify exact filtering losses at each pipeline stage
