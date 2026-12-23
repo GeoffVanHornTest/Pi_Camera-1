@@ -58,14 +58,14 @@ Large-foreground frames (> 10000 px, after the first 500 frames, excluding frame
 
 **Findings**
 - Per visit, the detector caught 17 of 24. Of the 7 misses, 3 were clearly a person, 2 were doorway activity in the dark, and 2 were noise or lighting that was correctly rejected.
-- Many individual frames with a person in view are rejected, even within visits that were eventually logged. In those frames the person is often split into several boxes (partly behind the chair, or against the window), which points to the blob-coherence filter or the single-blob size check rather than the overall threshold. This is unconfirmed, because the CSV doesn't record which filter rejected each frame.
+- Many individual frames with a person in view are rejected, even within visits that were eventually logged. In those frames the person is often split into several boxes (partly behind the chair, or against the window), which points to the blob-coherence filter or the single-blob size check rather than the overall threshold. This is unconfirmed, because the CSV doesn't record which filter rejected each frame. *(Day 3 update: the size check, not coherence. See the Day 3 section.)*
 - What you saw live (responsive green boxes) is the raw foreground before the filters. The boxes appear far more often than real visits do.
 
 ## Issues Identified
 
 1. **No record of why a frame was rejected.** `scene_change` is hardcoded to `0.0`, and `gate_decision` mirrors `motion_detected` (`live_test_with_recording.py`, lines 122–123). Logging the actual filter that rejected each frame (scene gate, brightness gate, blob size, coherence, consecutive frames) would show exactly where real visits are lost.
 2. **Recordings include overlays.** Offline reanalysis is skewed by the drawn boxes and text (the dark recording measures luma 87 against 26 live). Saving the plain frame alongside the overlay video would make analysis reliable.
-3. **Missed person visits in daylight** (3 of 6 in run 3). Likely cause: the person fragments into several blobs. To be confirmed once rejection reasons are logged.
+3. **Missed person visits in daylight** (3 of 6 in run 3). Likely cause: the person fragments into several blobs. To be confirmed once rejection reasons are logged. *(Day 3 update: the size gate rejected these visits; coherence never fell below 0.30. See the Day 3 section.)*
 4. **IR switch and lighting transitions** produce whole-frame foreground. These are currently rejected correctly; keep it that way.
 5. **Red channel not logged:** IR LED effects can't be separated from IR filter effects.
 
@@ -126,4 +126,78 @@ Images: `/home/pi/pi_camera_live_tests/frame_review/day2/` (contact sheets, time
 
 ---
 
-**Last updated:** 2026-12-22 (Day 2 write-up)
+# Day 3 Results (2026-12-22)
+
+## Purpose and configuration
+A repeat of Day 2 under the same conditions: the same runner (`run_validation_tests_v2.py`), the same five times, and code unchanged at `c72812f`. The rejection-logging patch was **not** applied. All five runs completed. Unlike Day 2, people were present in every run, so Day 3 is the first repeat that tests detection in daylight.
+
+## Test Results Summary
+
+| Start–End | env (CSV) | fps | Frames | Motion frames | % | Total foreground > 10000 px |
+|---|---|---|---|---|---|---|
+| 06:00–07:00 | NIGHT_NO_IR 100% | 9.05 | 32,559 | 31 | 0.10% | 0.17% |
+| 09:00–10:00 | NIGHT_NO_IR 50%, TWILIGHT 19%, DAYTIME 31% | 9.13 | 32,861 | 325 | 0.99% | 3.11% |
+| 11:00–12:00 | DAYTIME 100% | 9.18 | 33,032 | 265 | 0.80% | 1.78% |
+| 15:30–16:30 | DAYTIME 100% | 10.05 | 36,185 | 365 | 1.01% | 2.33% |
+| 17:00–18:00 | TWILIGHT 60%, NIGHT_NO_IR 40% | 9.28 | 33,384 | 71 | 0.21% | 1.25% |
+
+Folders: `20261222_060003`, `20261222_090001`, `20261222_110001`, `20261222_153001`, `20261222_170028` under `/home/pi/pi_camera_live_tests/`. Every AVI decodes in full and matches its CSV frame for frame. Stalls were far fewer than on Day 2 (none over 1 s, except at 17:00: 16 stalls, 40 s in total).
+
+## Analysis method
+Same as Days 1–2: an offline MOG2 pass over every frame, visits grouped with a 10 s gap, and every visit reviewed by eye.
+
+**New on Day 3: a live-mask reconstruction.** The recorded overlay tints background pixels and leaves foreground pixels untouched, so the detector's live foreground mask can be recovered from the video. The red motion border marks logged frames. Checks against the CSV:
+- The red border matched the CSV on every frame checked (for example 1,069 of 1,069 frames at 11:00, and 593 of 593 at 17:00).
+- The reconstructed mask reproduced 228 of 236 logged frames (11:00, visit 1), 30 of 31 (06:00), and 43 of 43 (Day 1 11:00).
+- It is weaker when a person fills the frame (11 of 71 at 17:00).
+
+The reconstruction is used to estimate **which filter rejected each unlogged frame with a person in view**. These are inferences until the rejection-reason logging is in place.
+
+## Visits
+
+| Run | Person visits (logged) | False-alarm frames | What happened (checked by looking) |
+|---|---|---|---|
+| 06:00 | 1 (1) | 0 | Person at 06:24:35, 5.6 s. The 20 unlogged frames were partial-body entry and exit at the left edge. |
+| 09:00 | 5 (3) | **155** | 09:01:43–09:04:21: colour-cast flicker (blue 35↔4, luma steady), empty room, **114 frames logged**. 09:29:30: light and camera-mode change (luma 46→72), **41 frames logged**. People at 09:50–09:55. **Missed: 09:50:36 and 09:51:19**, with the person clearly in view. |
+| 11:00 | 2 (2) | **53** | Person at the desk, 11:24:23, 44 s; **unlogged for 15.6 s** (11:24:38–53) while standing still. 11:25:23: room darkened (luma 115→97) with nobody in view, **53 frames logged**. Person close to the camera at 11:52:44; last 3 s unlogged. |
+| 15:30 | 4 (4) | 0 | People at 15:47:31, 15:47:57 (62 s, chair moved), 16:14:52 and 16:15:40. No IR switch. A left-wall decoration peaks at 7,545 px but never lasts 3 frames. |
+| 17:00 | 1 (1) | 0 | Person at 17:43:20. Colour cast at 17:25:12 and lights on at 17:36:16, both correctly suppressed by the scene gate. The person's exit (17:43:28–32) was unlogged; the event log confirms scene-gate suppression. |
+| **Total** | **13 (11)** | **208** | |
+
+Images and per-run reports: `/home/pi/pi_camera_live_tests/frame_review/day3/` (`report_0600.md` … `report_1700.md`, plus contact sheets prefixed by run time).
+
+## Findings: which filter is responsible
+
+1. **The scene-change gate causes both misses and false alarms.**
+   - **Misses:** a person close to the camera shifts the exposure, and the gate treats it as a lighting change. This caused both missed visits (09:50:36 and 09:51:19, about 36 s of suppression while a person was in view), the 11:52 tail and the 17:43 exit.
+   - **False alarms:** the gate only watches brightness, so colour-cast flicker passes it (09:01–09:04, 114 frames). It also reacts slowly to whole-room lighting changes (09:29, 41 frames; 11:25, about 5 s and 53 frames). Inferred cause: brightness is measured on background pixels, and almost none remain when most of the frame is foreground.
+   - **Working correctly:** it did suppress the 17:25 colour cast and the 17:36 lights-on change.
+2. **The single-blob size gate (7,500 day / 8,500 night) rejects partly visible and stationary people.**
+   - A person standing still is gradually absorbed into the background until only the head and hands remain (largest blob median 4.1k at 11:24).
+   - People at the frame edge or behind the chair are rejected too (median 6.2–6.6k at 06:00 and 15:30).
+   - **The same mechanism explains Day 1's three missed visits** (largest blob median 3.0–4.1k, coherence 0.72–0.75). The fragmentation/coherence explanation recorded for Day 1 is not supported.
+3. **The coherence check rejected no person frames in any run** (Day 1 included). Its area calculation counts holes inside blobs, so values are typically 0.6–1.15, well above 0.30.
+4. **Consecutive-frame gate:** minor (3 frames at 06:00).
+5. **The environment class flaps at its boundaries:** 36 changes in 22 s at luma 80 (09:29), and 22 in 8.6 s at luma 60 (17:26). There is no hysteresis. It had no detection impact this time.
+6. **Lowering the size threshold is risky:** the left-wall decoration already reaches 7,545 px in daylight (15:30).
+
+## Comparison across days
+
+| Slot | Day 1 visits (logged) | Day 2 | Day 3 |
+|---|---|---|---|
+| 06:00 | — | 1 (1) | 1 (1) |
+| 09:00 | 0 (31 warm-up frames logged) | 1 (1) | 5 (3), 155 false-alarm frames |
+| 11:00 | 6 (3) | 0 | 2 (2), 53 false-alarm frames |
+| 15:30 | 5 (4) | 0 (IR switch rejected) | 4 (4) |
+| 17:00 | 2 (2) | 0 | 1 (1) |
+
+## Next Steps
+1. **Apply the rejection-reason logging** (`/home/pi/Desktop/rejection_logging.patch`, drafted and uncommitted) so the per-frame gate, scene-change value, blob count, largest blob and coherence are recorded live. Rerun to confirm the inferences above, especially for the scene gate.
+2. **Scene gate first, if tuning:** it is involved in both misses and false alarms, so it has the most leverage. Candidates to evaluate with real logs: a colour (blue/chroma) check alongside luma, and a brightness reference that does not collapse when most of the frame is foreground.
+3. **Size gate:** consider handling stationary or partial people (for example grouping nearby blobs, or a lower threshold limited to sustained motion). Test against the left-wall decoration and the Day 1 noise cases.
+4. **Add hysteresis** to the environment classifier boundaries (luma 60 and 80).
+5. **Leave the coherence check unchanged** for now; it is not rejecting people.
+
+---
+
+**Last updated:** 2026-12-23 (Day 3 write-up)
